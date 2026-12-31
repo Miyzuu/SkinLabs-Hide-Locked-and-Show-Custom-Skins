@@ -1,0 +1,67 @@
+name: Discord releases
+on:
+  release:
+    types: [published]
+  workflow_dispatch: {} # Check the integration without posting.
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check release and notify SkinLabs
+        shell: python
+        env:
+          WEBHOOK: ${{ secrets.SKINLABS_RELEASE_WEBHOOK }}
+        run: |
+          import json, os, urllib.request, urllib.parse
+
+          def request(url, payload=None):
+              data = json.dumps(payload).encode() if payload else None
+              req = urllib.request.Request(url, data, {"Content-Type": "application/json", "User-Agent": "SkinLabs-Releases/1.0"})
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  return json.load(response)
+
+          event = os.environ["GITHUB_EVENT_NAME"]
+          with open(os.environ["GITHUB_EVENT_PATH"]) as f:
+              trigger = json.load(f)
+          webhook = os.environ["WEBHOOK"].strip()
+          channel = "1588293600901595346"
+          if request(webhook)["channel_id"] != channel:
+              raise RuntimeError("Unexpected Discord channel")
+          repo = os.environ["GITHUB_REPOSITORY"]
+          endpoint = f"https://api.github.com/repos/{repo}/releases/"
+          if event == "release":
+              release = trigger["release"]
+          else:
+              release = request(endpoint + "latest")
+          if release["draft"] or release["prerelease"]:
+              print("Skipped draft or pre-release")
+              raise SystemExit
+          tag = release["tag_name"]
+          page = release["html_url"]
+          asset = next((a for a in release["assets"] if a["name"].lower().endswith(".zip")), None)
+          links = [{"type": 2, "style": 5, "label": "Notas da versão", "url": page}]
+          if asset:
+              links.insert(0, {"type": 2, "style": 5, "label": "Baixar plugin (.zip)", "url": asset["browser_download_url"]})
+          card = {
+              "username": "SkinLabs • MyLabs",
+              "avatar_url": "https://raw.githubusercontent.com/Miyzuu/SkinLabs/main/assets/mylabs-64.png",
+              "allowed_mentions": {"parse": []},
+              "embeds": [{
+                  "title": f"SkinLabs para Pengu Loader • {tag}"[:256], "url": page, "color": 0x5865f2,
+                  "description": "Nova versão do plugin para Pengu Loader. Para exibir skins personalizadas, mantenha o app SkinLabs atualizado.",
+                  "footer": {"text": "SkinLabs • MyLabs"}, "timestamp": release["published_at"]
+              }],
+              "components": [{"type": 1, "components": links}]
+          }
+          if event == "workflow_dispatch":
+              print(f"Verified channel {channel}, {repo} {tag}, {len(links)} links. No post sent.")
+          else:
+              message = request(webhook + "?wait=true&with_components=true", card)
+              print("Published Discord message", message["id"])
+
