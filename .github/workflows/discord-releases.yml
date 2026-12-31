@@ -16,13 +16,12 @@ jobs:
       - name: Check release and notify SkinLabs
         shell: python
         env:
-          WEBHOOK: ${{ secrets.SKINLABS_RELEASE_WEBHOOK }}
+          WEBHOOK: ${{ secrets.SKINLABS_FORUM_WEBHOOK }}
         run: |
-          import json, os, urllib.request, urllib.parse
+          import datetime, json, os, uuid, urllib.request, urllib.parse
 
-          def request(url, payload=None):
-              data = json.dumps(payload).encode() if payload else None
-              req = urllib.request.Request(url, data, {"Content-Type": "application/json", "User-Agent": "SkinLabs-Releases/1.0"})
+          def request(url, data=None, mime="application/json"):
+              req = urllib.request.Request(url, data, {"Content-Type": mime, "User-Agent": "SkinLabs-Releases/1.0"})
               with urllib.request.urlopen(req, timeout=20) as response:
                   return json.load(response)
 
@@ -30,7 +29,7 @@ jobs:
           with open(os.environ["GITHUB_EVENT_PATH"]) as f:
               trigger = json.load(f)
           webhook = os.environ["WEBHOOK"].strip()
-          channel = "1588293600901595346"
+          channel = "1588297235202969680"
           if request(webhook)["channel_id"] != channel:
               raise RuntimeError("Unexpected Discord channel")
           repo = os.environ["GITHUB_REPOSITORY"]
@@ -48,20 +47,47 @@ jobs:
           links = [{"type": 2, "style": 5, "label": "Notas da versão", "url": page}]
           if asset:
               links.insert(0, {"type": 2, "style": 5, "label": "Baixar plugin (.zip)", "url": asset["browser_download_url"]})
-          card = {
-              "username": "SkinLabs • MyLabs",
-              "avatar_url": "https://raw.githubusercontent.com/Miyzuu/SkinLabs/main/assets/mylabs-64.png",
-              "allowed_mentions": {"parse": []},
-              "embeds": [{
-                  "title": f"SkinLabs para Pengu Loader • {tag}"[:256], "url": page, "color": 0x5865f2,
-                  "description": "Nova versão do plugin para Pengu Loader. Para exibir skins personalizadas, mantenha o app SkinLabs atualizado.",
-                  "footer": {"text": "SkinLabs • MyLabs"}, "timestamp": release["published_at"]
-              }],
-              "components": [{"type": 1, "components": links}]
+          product = "SkinLabs para Pengu Loader"
+          title = f"{product} • {tag}"[:100]
+          date = datetime.datetime.fromisoformat(release["published_at"].replace("Z", "+00:00")).strftime("%d/%m/%Y")
+          image_url = f"https://raw.githubusercontent.com/{repo}/main/screenshots/preview.png"
+          with urllib.request.urlopen(image_url, timeout=20) as response:
+              image = response.read()
+          if not image.startswith(b"\x89PNG\r\n\x1a\n"):
+              raise ValueError("Expected a PNG preview")
+
+          def text(value):
+              return {"type": 10, "content": value}
+
+          summary = "### Como funciona\nO filtro mantém a skin base e as adquiridas. Com o app SkinLabs, o carrossel também mostra skins da comunidade e agrupa seus cromas.\n### Instalação manual\nExtraia a pasta `SkinLabs` do ZIP para `plugins` do Pengu Loader e reinicie o cliente do LoL. Evite duplicar o plugin se ele já estiver instalado pelo app."
+          notes = (release.get("body") or "").strip()
+          if notes:
+              summary = "### Novidades\n" + (notes if len(notes) <= 650 else notes[:647] + "…") + "\n\n" + summary
+          summary += "\n\n**Atenção** · Projeto independente, sem vínculo com a Riot. O uso de mods pode resultar em suspensão ou banimento. Se o Vanguard alertar sobre integridade, interrompa o uso e repare o jogo pelo Riot Client."
+          payload = {
+              "thread_name": title, "allowed_mentions": {"parse": []}, "flags": 32768,
+              "attachments": [{"id": 0, "filename": "preview.png"}],
+              "components": [
+                  {"type": 17, "accent_color": 0x5865f2, "components": [
+                      text(f"## [{title}](<{page}>)\n*Veja o antes e depois do filtro de skins na seleção de campeões.*"),
+                      {"type": 12, "items": [{"media": {"url": "attachment://preview.png"}, "description": "Comparação do carrossel com e sem o plugin"}]},
+                      text(summary)
+                  ]},
+                  {"type": 17, "accent_color": 0x28b779, "components": [
+                      text(f"### 📥 Download • {tag}\n-# {product} • {date}"),
+                      {"type": 1, "components": links}
+                  ]}
+              ]
           }
+          boundary = uuid.uuid4().hex
+          body = (
+              f'--{boundary}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n'
+              f'{json.dumps(payload)}\r\n--{boundary}\r\nContent-Disposition: form-data; name="files[0]"; filename="preview.png"\r\n'
+              'Content-Type: image/png\r\n\r\n'
+          ).encode() + image + f'\r\n--{boundary}--\r\n'.encode()
           if event == "workflow_dispatch":
-              print(f"Verified channel {channel}, {repo} {tag}, {len(links)} links. No post sent.")
+              print(f"Verified forum {channel}, {title}, {len(image)} PNG bytes, {len(links)} links. No post sent.")
           else:
-              message = request(webhook + "?wait=true&with_components=true", card)
-              print("Published Discord message", message["id"])
+              message = request(webhook + "?wait=true&with_components=true", body, "multipart/form-data; boundary=" + boundary)
+              print("Published Discord thread", message["channel_id"])
 
