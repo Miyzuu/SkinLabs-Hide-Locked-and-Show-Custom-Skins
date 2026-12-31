@@ -1,5 +1,7 @@
 # SkinLabs - Hide Locked & Show Custom Skins
 
+**English** | [Português (Brasil)](README.pt-BR.md)
+
 A Pengu Loader plugin by Miyzuu for the League of Legends champion select carousel.
 
 ![Before and after](screenshots/preview.png)
