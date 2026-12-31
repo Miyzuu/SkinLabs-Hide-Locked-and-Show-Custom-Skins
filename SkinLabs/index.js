@@ -1,5 +1,5 @@
 /**
- * @name SkinLabs
+ * @name SkinLabs-Hide-Locked-&-Show-Custom-Skins
  * @author Miyzuu
  * @description Escolhe skins customizadas na seleção de campeões e esconde as skins oficiais que você não tem.
  * Instalado e atualizado pelo SkinLabs: mudanças feitas aqui são trocadas na próxima abertura dele.
