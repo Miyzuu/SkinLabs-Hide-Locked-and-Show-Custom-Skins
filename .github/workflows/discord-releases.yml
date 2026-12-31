@@ -16,12 +16,15 @@ jobs:
       - name: Check release and notify SkinLabs
         shell: python
         env:
+          GH_TOKEN: ${{ github.token }}
           WEBHOOK: ${{ secrets.SKINLABS_FORUM_WEBHOOK }}
         run: |
           import datetime, json, os, uuid, urllib.request, urllib.parse
 
           def request(url, data=None, mime="application/json"):
               req = urllib.request.Request(url, data, {"Content-Type": mime, "User-Agent": "SkinLabs-Releases/1.0"})
+              if url.startswith("https://api.github.com/"):
+                  req.add_header("Authorization", "Bearer " + os.environ["GH_TOKEN"])
               with urllib.request.urlopen(req, timeout=20) as response:
                   return json.load(response)
 
